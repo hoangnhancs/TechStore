@@ -496,3 +496,8 @@ $RECYCLE.BIN/
 azure/*.yaml
 !azure/*.example.yaml
 azure/*.ps1
+
+# Bicep param file chứa secret thật (file .bicep chính không có secret, giữ lại track)
+azure/bicep/*.bicepparam
+# Bicep compiled output (tự sinh lại được từ main.bicep, không cần track)
+azure/bicep/*.json
