@@ -58,6 +58,12 @@ docker push techstoreacr.azurecr.io/product-svc:v1
 ```
 **Build context phải là gốc repo** (dấu `.` cuối lệnh build), không phải thư mục `server/ProductService/` — vì Dockerfile `COPY` nhiều project dùng chung (`BuildingBlocks`, `Contract`), đúng y cách `docker-compose.yml` khai báo `context: .`.
 
+### Cách khác, gọn hơn: `az acr build`
+```bash
+az acr build --registry techstoreacr --image product-svc:v1 --file server/ProductService/Dockerfile .
+```
+1 lệnh duy nhất, tương đương cả 3 bước (`docker build` + `docker tag` + `docker push`) ở trên gộp lại — không cần Docker Engine chạy ở máy local, cũng không cần `docker tag` riêng (đặt thẳng tên registry trong `--image`). Cơ chế: nén build context upload lên Azure, Azure dùng **ACR Tasks** build hộ trên cloud rồi tự push kết quả vào registry. Dùng lệnh này khi máy không có Docker Desktop, hoặc muốn build nhanh gọn không qua local.
+
 ## 2.6. Container Apps environment
 ```bash
 az containerapp env create --name techstore-env --resource-group techstore-rg --location southeastasia

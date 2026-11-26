@@ -70,14 +70,17 @@ builder.Services.AddCors(options =>
                   var uri = new Uri(origin);
                   var host = uri.Host;
 
-                  // Exact match và www variant
+                  // Root domain: bỏ "www." nếu có, để ClientApp=https://ec.io.vn hay https://www.ec.io.vn đều ra cùng root
                   var clientUri = new Uri(clientApp);
                   var clientHost = clientUri.Host;
-                  if (host.Equals(clientHost, StringComparison.OrdinalIgnoreCase))
+                  var rootDomain = clientHost.StartsWith("www.", StringComparison.OrdinalIgnoreCase)
+                      ? clientHost[4..]
+                      : clientHost;
+
+                  // Allow đúng root domain và mọi subdomain của nó (vd ec.io.vn, www.ec.io.vn, shop.ec.io.vn, ...)
+                  if (host.Equals(rootDomain, StringComparison.OrdinalIgnoreCase))
                       return true;
-                  if (host.Equals("www." + clientHost, StringComparison.OrdinalIgnoreCase))
-                      return true;
-                  if (clientHost.StartsWith("www.") && host.Equals(clientHost[4..], StringComparison.OrdinalIgnoreCase))
+                  if (host.EndsWith("." + rootDomain, StringComparison.OrdinalIgnoreCase))
                       return true;
 
                   // Allow all Vercel preview deployments (*.vercel.app)
