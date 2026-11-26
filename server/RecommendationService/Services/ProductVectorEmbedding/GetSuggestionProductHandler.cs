@@ -58,14 +58,16 @@ namespace RecommendationService.Services.ProductVectorEmbedding
                 .GetProductVectorEmbeddingsByProductIds(hashSetProductId, cancellationToken);
 
             var inputVectors = new List<float[]>();
+            float totalWeight = 0f;
             foreach (var item in productEmbedVectors)
             {
                 var raw = item.Embedding.Memory.ToArray();
-                var weighted = MultiplyWithWeight(raw, productTrackingWeight[item.ProductId]);
-                inputVectors.Add(weighted);
+                var weight = productTrackingWeight[item.ProductId];
+                inputVectors.Add(MultiplyWithWeight(raw, weight));
+                totalWeight += weight;
             }
 
-            var avgEmbedVector = ComputeAverageVector(inputVectors);
+            var avgEmbedVector = ComputeWeightedAverageVector(inputVectors, totalWeight);
             var topSimilarProducts = await _unitOfWork.ProductVectorEmbeddingRepository
                 .GetTopSimilarProductsAsync(avgEmbedVector, request.NumberTopProduct, cancellationToken);
 
@@ -75,19 +77,19 @@ namespace RecommendationService.Services.ProductVectorEmbedding
         private static float[] MultiplyWithWeight(float[] values, float weight)
             => values.Select(v => v * weight).ToArray();
 
-        private static List<float> ComputeAverageVector(List<float[]> vectors)
+        private static List<float> ComputeWeightedAverageVector(List<float[]> weightedVectors, float totalWeight)
         {
-            if (vectors.Count == 0) return [];
+            if (weightedVectors.Count == 0 || totalWeight == 0f) return [];
 
-            int dimension = vectors[0].Length;
+            int dimension = weightedVectors[0].Length;
             var result = new float[dimension];
 
-            foreach (var vec in vectors)
+            foreach (var vec in weightedVectors)
                 for (int i = 0; i < dimension; i++)
                     result[i] += vec[i];
 
             for (int i = 0; i < dimension; i++)
-                result[i] /= vectors.Count;
+                result[i] /= totalWeight;
 
             return [.. result];
         }

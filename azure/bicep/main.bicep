@@ -407,7 +407,7 @@ resource gatewaySvc 'Microsoft.App/containerApps@2026-07-01' = {
             }
             {
               name: 'ClientApp'
-              value: 'https://ec.io.vn'
+              value: 'https://shop.ec.io.vn'
             }
             {
               name: 'Jwt__Key'
