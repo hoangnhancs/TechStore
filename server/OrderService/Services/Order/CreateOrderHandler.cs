@@ -126,7 +126,7 @@ public class CreateOrderHandler : IRequestHandler<CreateOrderCommand, AppResult<
                 ProductImageUrl = item.ProductImageUrl,
                 Quantity = item.Quantity,
                 UnitPrice = item.UnitPrice,
-                OrderId = string.Empty // Will be set after order is created
+                OrderId = orderId
             }).ToList();
 
             var subTotal = orderItems.Sum(i => i.UnitPrice * i.Quantity);
@@ -187,12 +187,6 @@ public class CreateOrderHandler : IRequestHandler<CreateOrderCommand, AppResult<
                 voucherCode: dto.VoucherCode,
                 paymentMethod: paymentMethod
             );
-
-            // Set order reference for items
-            foreach (var item in order.Items)
-            {
-                item.OrderId = order.Id;
-            }
 
             // Step 3: Prepare OrderCreated event BEFORE committing
             // UseBusOutbox() requires Publish to be called before SaveChangesAsync
