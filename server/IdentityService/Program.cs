@@ -17,6 +17,7 @@ using static IdentityService.Services.Address.CreateVirtualAddresses;
 DotNetEnv.Env.Load();
 
 var builder = WebApplication.CreateBuilder(args);
+builder.AddServiceKeyVault("identity");
 
 builder.Services.AddOpenApi();
 builder.Services.AddSharedControllers();

@@ -12,6 +12,7 @@ using Shared.Web.Extensions;
 DotNetEnv.Env.Load();
 
 var builder = WebApplication.CreateBuilder(args);
+builder.AddServiceKeyVault("comment");
 
 builder.Services.AddOpenApi();
 builder.Services.AddSharedControllers();

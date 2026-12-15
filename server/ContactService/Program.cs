@@ -1,3 +1,4 @@
+using Shared.Web.Extensions;
 using EmailService.Extensions;
 using EmailService.Services.Interface;
 using System.Text.Json.Serialization;
@@ -6,6 +7,7 @@ using System.Threading.RateLimiting;
 DotNetEnv.Env.Load();
 
 var builder = WebApplication.CreateBuilder(args);
+builder.AddServiceKeyVault("contact");
 
 builder.Services.AddHttpClient();
 builder.Services.AddEmailServices(builder.Configuration);

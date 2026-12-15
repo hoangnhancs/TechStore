@@ -14,6 +14,7 @@ using StackExchange.Redis;
 DotNetEnv.Env.Load();
 
 var builder = WebApplication.CreateBuilder(args);
+builder.AddServiceKeyVault("search");
 
 builder.Services.AddOpenApi();
 builder.Services.AddSharedControllers();

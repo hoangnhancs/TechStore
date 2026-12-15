@@ -16,6 +16,7 @@ DotNetEnv.Env.Load();
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Configuration.AddJsonFile("appsettings.local.json", optional: true, reloadOnChange: true);
+builder.AddServiceKeyVault("payment");
 
 // builder.Services.AddOpenApi();
 builder.Services.AddSharedControllers();
