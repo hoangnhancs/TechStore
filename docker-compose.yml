@@ -298,6 +298,9 @@ services:
       - Jwt__Issuer=http://localhost:6001
       - Jwt__Audience=http://localhost:3000
       - ASPNETCORE_URLS=http://+:5008
+      - PhotoStorage__Provider=AzureBlob
+      - AzureBlobSettings__ConnectionString=${AZURE_BLOB_CONNECTION_STRING}
+      - AzureBlobSettings__ContainerName=review-images
     ports:
       - "5008:5008"
     depends_on:

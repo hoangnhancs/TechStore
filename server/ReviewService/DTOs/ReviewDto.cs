@@ -18,5 +18,6 @@ namespace ReviewService.DTOs
         public DateTime CreatedAt { get; set; }
         public DateTime UpdatedAt { get; set; }
         public bool HasAdminReply { get; set; } = false;
+        public List<string> ImageUrls { get; set; } = [];
     }
 }

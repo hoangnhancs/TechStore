@@ -12,6 +12,7 @@ namespace ReviewService.Entities
         public required string UserId { get; set; } = string.Empty;
         public required int Rating { get; set; }
         public string? Content { get; set; } = string.Empty;
+        public List<ReviewImage> Images { get; set; } = [];
         public Review() : base(Guid.NewGuid().ToString())
         {
         }

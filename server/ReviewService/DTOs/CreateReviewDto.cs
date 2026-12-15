@@ -10,5 +10,6 @@ namespace ReviewService.DTOs
         public required string ProductId { get; set; }
         public required string Content { get; set; }
         public required int Rating { get; set; }
+        public List<IFormFile> Images { get; set; } = [];
     }
 }

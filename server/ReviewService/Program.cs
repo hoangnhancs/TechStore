@@ -1,6 +1,7 @@
 using IdentityService.Grpc;
 using MassTransit;
 using Microsoft.EntityFrameworkCore;
+using PhotoService.Extensions;
 using ReviewService.Data;
 using ReviewService.Persistence;
 using ReviewService.Repositories;
@@ -66,6 +67,7 @@ builder.Services.AddScoped<GrpcIdentityClient>();
 builder.Services.AddSignalR();
 // builder.Services.AddHostedService<UserInforSyncWorker>();
 builder.Services.AddHttpContextAccessor();
+builder.Services.AddPhotoServices(builder.Configuration);
 
 var app = builder.Build();
 
