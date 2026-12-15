@@ -6,17 +6,19 @@ Ghi lại buổi thực hành thử đổi database của ProductService sang 1 
 
 ## 0. Điểm xuất phát — vì sao không dùng Azure SQL
 
-Trước đó đã lỡ tạo 1 **Azure SQL Database** (`techstore-sql-2026-nhan-01`, database con tên `product`, nằm trong resource group `testRG`). Kiểm tra lại mới phát hiện: ProductService dùng `UseNpgsql` ([Program.cs:20](../server/ProductService/Program.cs#L20)) — provider cho PostgreSQL, **không tương thích** với Azure SQL (SQL Server):
+Trước đó đã lỡ tạo 1 **Azure SQL Database** (`techstore-sql-2026-nhan-01`, database con tên `product`, lúc đó nằm trong resource group `testRG`). Kiểm tra lại mới phát hiện: ProductService dùng `UseNpgsql` ([Program.cs:20](../server/ProductService/Program.cs#L20)) — provider cho PostgreSQL, **không tương thích** với Azure SQL (SQL Server):
 - Package `Npgsql.EntityFrameworkCore.PostgreSQL` không connect được tới SQL Server.
 - 6 migration sẵn có được generate theo cú pháp Postgres — chạy thẳng lên SQL Server sẽ lỗi.
 
-Đổi provider trong code là 1 thay đổi thật (sửa `Program.cs`, đổi NuGet package, generate lại toàn bộ migrations) — không làm trong buổi thực hành này. Quyết định: **giữ nguyên code**, tạo 1 Postgres khác trên Azure thay vì SQL. (Azure SQL cũ vẫn còn nằm trong `testRG`, chưa xoá — xem phần cuối.)
+Đổi provider trong code là 1 thay đổi thật (sửa `Program.cs`, đổi NuGet package, generate lại toàn bộ migrations) — không làm trong buổi thực hành này. Quyết định: **giữ nguyên code**, tạo 1 Postgres khác trên Azure thay vì SQL.
 
 ## 1. Chuẩn bị — lấy IP public
 Postgres Flexible Server cần khai báo rõ IP nào được phép connect (firewall), nên lấy IP public trước:
-```bash
-curl -s https://api.ipify.org
+```powershell
+Invoke-RestMethod https://api.ipify.org
 ```
+⚠️ Đừng gõ `curl -s ...` trong Windows PowerShell: `curl` ở đó là tên tắt của `Invoke-WebRequest`, không hiểu `-s` và sẽ dừng lại hỏi `Uri:` (nhấn Ctrl+C để thoát). Muốn dùng curl thật thì gõ `curl.exe`.
+
 → `113.161.80.58` (dùng ở bước tạo server).
 
 ## 2. Đăng ký resource provider
@@ -31,7 +33,7 @@ az provider register --namespace Microsoft.DBforPostgreSQL --wait
 ## 3. Tạo Postgres Flexible Server
 ```powershell
 az postgres flexible-server create `
-  --resource-group testRG `
+  --resource-group techstore-rg `
   --name techstore-pg-demo `
   --location southeastasia `
   --admin-user pgadmin `
@@ -48,18 +50,18 @@ Chọn tier `Burstable B1ms` (rẻ nhất) theo đúng tư duy tiết kiệm com
 
 ## 4. Tạo database `product` trong server
 ```bash
-az postgres flexible-server db create --resource-group testRG --server-name techstore-pg-demo --name product
+az postgres flexible-server db create --resource-group techstore-rg --server-name techstore-pg-demo --name product
 ```
 ⚠️ **Lỗi gặp**: lúc đầu dùng `--database-name` (đoán theo tên flag ở lệnh `show-connection-string`) → báo thiếu `--name/-n`. Lệnh `db create` dùng flag `--name`, khác với `show-connection-string` dùng `--database-name` — 2 lệnh con khác nhau, flag không đồng nhất, phải nhớ đúng từng lệnh.
 
 ## 5. Vì sao Portal không thấy database (khác hẳn Azure SQL)
-Vào thẳng `testRG` trên portal → chỉ thấy **server** `techstore-pg-demo`, không thấy database `product` — khác hẳn với Azure SQL lúc trước (`techstore-sql-2026-nhan-01` và `.../product` hiện ngang hàng nhau trong resource group).
+Vào thẳng resource group trên portal → chỉ thấy **server** `techstore-pg-demo`, không thấy database `product` — khác hẳn với Azure SQL lúc trước (`techstore-sql-2026-nhan-01` và `.../product` hiện ngang hàng nhau trong resource group).
 
 Lý do là khác biệt thật ở resource model:
 - **Azure SQL**: mỗi database là **1 resource ARM độc lập** (`Microsoft.Sql/servers/databases`) — có billing/scale riêng, nên hiện ngang hàng server trong resource group.
 - **Postgres Flexible Server**: chỉ **server** là resource ARM/billable. Database bên trong là khái niệm nội bộ của chính Postgres (giống hệt tự cài Postgres, 1 server chứa nhiều database) — Azure không track riêng từng cái. Portal không liệt nó ở resource group; phải vào đúng trang server → menu **Settings → Databases** mới thấy, hoặc CLI:
   ```bash
-  az postgres flexible-server db list --resource-group testRG --server-name techstore-pg-demo -o table
+  az postgres flexible-server db list --resource-group techstore-rg --server-name techstore-pg-demo -o table
   ```
 
 ## 6. Lấy connection string
@@ -116,24 +118,11 @@ Lỗi xảy ra **sau khi migrate xong**, gãy ngay trong câu query đầu tiên
 ## 10. Dọn dẹp sau khi thực hành xong
 Xoá server Postgres (xoá cả server, không chỉ database, vì server mới là đơn vị tính tiền):
 ```bash
-az postgres flexible-server delete --resource-group testRG --name techstore-pg-demo --yes
+az postgres flexible-server delete --resource-group techstore-rg --name techstore-pg-demo --yes
 ```
 Verify:
 ```bash
-az postgres flexible-server list --resource-group testRG -o table   # trống = xoá xong
-az resource list --resource-group testRG -o table                   # chỉ còn SQL server cũ
+az postgres flexible-server list --resource-group techstore-rg -o table   # trống = xoá xong
 ```
 
 ⚠️ **Phải nhớ trả `.env` về lại Neon** sau khi xoá server — nếu không, `ConnectionStrings__DefaultConnection` trong `.env` vẫn trỏ tới server đã xoá, lần chạy `dotnet run` tiếp theo sẽ fail kết nối ngay từ bước migrate. Đổi lại dòng 1 của `.env` về đúng connection string Neon gốc (xem giá trị thật trong `.env` cũ hoặc password manager — không chép lại ở đây vì file này có track git).
-
----
-
-## Còn sót lại — chưa dọn
-Resource group `testRG` **vẫn còn** Azure SQL Server `techstore-sql-2026-nhan-01` (+ database `master`, `product`) tạo từ đầu buổi — chưa dùng tới, chưa xoá. Vẫn đang tính tiền (SQL Database DTU/vCore luôn chạy, không tự scale-to-zero). Muốn dọn luôn:
-```bash
-az sql server delete --resource-group testRG --name techstore-sql-2026-nhan-01 --yes
-```
-Hoặc xoá sạch cả `testRG` 1 lần nếu không còn gì cần giữ trong đó:
-```bash
-az group delete --name testRG --yes
-```

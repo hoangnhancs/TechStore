@@ -40,8 +40,7 @@ param imageTag string   // KHÔNG @secure() — image tag không phải secret
 ### 2.2. Reference resource đã tồn tại (`existing`)
 ```bicep
 resource kv 'Microsoft.KeyVault/vaults@2026-05-15' existing = {
-  name: 'techstore-kv-demo'
-  scope: resourceGroup('testRG')   // xem lỗi gặp #2 (Phần 4.2)
+  name: 'techstore-kv-demo'   // cùng resource group đang deploy nên không cần scope (xem Phần 4.2)
 }
 
 resource env 'Microsoft.App/managedEnvironments@2026-07-01' existing = {
@@ -92,7 +91,9 @@ az provider show --namespace Microsoft.KeyVault --query "resourceTypes[?resource
 ```
 Nguyên nhân: `techstore-kv-demo` thực ra nằm ở **`testRG`** (tạo từ hồi làm Phần 2 Key Vault notes), không phải `techstore-rg` — khai `existing` không ghi `scope` thì Bicep mặc định tìm trong **resource group đang deploy** (`--resource-group` lúc chạy lệnh).
 
-**Fix**: thêm `scope: resourceGroup('testRG')` vào resource `kv` (xem Phần 2.2).
+**Fix lúc đó**: thêm `scope: resourceGroup('testRG')` vào resource `kv`.
+
+**Hiện tại**: đã gộp mọi resource về `techstore-rg` nên dòng `scope` được bỏ. Bài học vẫn đúng: tham chiếu resource ở group khác thì phải khai `scope`.
 
 ### 4.3. Hard-code image tag → rollback về bản cũ
 `main.bicep` copy nguyên `image: '...product-svc:v1'` từ YAML cũ (`v1` là bản deploy thủ công đầu tiên, trước khi có Key Vault/App Insights). `--what-if` lộ ra:

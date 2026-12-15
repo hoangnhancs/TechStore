@@ -21,7 +21,6 @@ param gatewayImageTag string
 
 resource kv 'Microsoft.KeyVault/vaults@2026-05-15' existing = {
   name: 'techstore-kv-demo'
-  scope: resourceGroup('testRG')
 }
 
 resource env 'Microsoft.App/managedEnvironments@2026-07-01' existing = {

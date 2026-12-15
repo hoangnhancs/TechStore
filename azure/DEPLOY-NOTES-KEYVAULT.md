@@ -4,6 +4,25 @@ Mục tiêu: chuyển secret (Cloudinary, DB, JWT, RabbitMQ) từ `.env`/config 
 
 ---
 
+## Cập nhật: 1 vault dùng chung cho tất cả service
+
+Mỗi service có DB riêng nhưng cùng tên biến `ConnectionStrings:DefaultConnection`, mà Key Vault là một danh sách phẳng "tên → giá trị". Vì vậy secret có **tiền tố**:
+
+| Secret | Ai đọc |
+|---|---|
+| `review--ConnectionStrings--DefaultConnection` | chỉ ReviewService |
+| `shared--Jwt--Key` | mọi service |
+
+Code: [`KeyVaultExtensions.AddServiceKeyVault`](../server/BuildingBlocks/Shared.Web/Extensions/KeyVaultExtensions.cs) chỉ nạp secret `<service>--*` và `shared--*`, rồi bỏ tiền tố. Không có `KeyVaultUri` thì bỏ qua, app đọc `.env` như cũ.
+
+Đánh đổi: ít resource và dễ quản lý, nhưng service nào có quyền đọc vault là đọc được secret của mọi service. Muốn cách ly thì mỗi service một vault.
+
+Nạp secret: [`setup-keyvault-secrets.ps1`](setup-keyvault-secrets.ps1) (chạy `-DryRun` trước để xem tên).
+
+> Các phần dưới là ghi chú lần làm đầu (secret chưa có tiền tố). Tên cũ không còn được code đọc.
+
+---
+
 ## PHẦN 1 — Code (1 lần, dùng chung cho cả local lẫn ACA)
 
 ### 1.1. Package
@@ -33,7 +52,7 @@ Key Vault không cho dùng `:` trong tên secret → dùng `--` thay thế, `Key
 
 ### 2.1. Tạo Key Vault + set secret
 ```bash
-az keyvault create --name techstore-kv-demo --resource-group testRG --location southeastasia
+az keyvault create --name techstore-kv-demo --resource-group techstore-rg --location southeastasia
 az keyvault secret set --vault-name techstore-kv-demo --name "ConnectionStrings--DefaultConnection" --value "<db-conn-string>"
 az keyvault secret set --vault-name techstore-kv-demo --name "Jwt--Key" --value "<jwt-key>"
 az keyvault secret set --vault-name techstore-kv-demo --name "RabbitMq--ConnectionString" --value "<rabbitmq-conn>"
@@ -44,8 +63,33 @@ az keyvault secret set --vault-name techstore-kv-demo --name "CloudinarySettings
 
 ⚠️ **Lỗi gặp #1 — `403 Forbidden` (`ForbiddenByRbac`) khi chạy `secret set`**: role `Key Vault Secrets User` chỉ là **read-only** (get/list), không có quyền `set`/`delete`. Fix — gán thêm role `Key Vault Secrets Officer` (read + write), giữ nguyên `Key Vault Secrets User` cho runtime đọc (2 role không xung đột nhau):
 ```bash
-az role assignment create --assignee <your-user-object-id-or-upn> --role "Key Vault Secrets Officer" --scope "/subscriptions/<sub-id>/resourceGroups/testRG/providers/Microsoft.KeyVault/vaults/techstore-kv-demo"
+az role assignment create --assignee <your-user-object-id-or-upn> --role "Key Vault Secrets Officer" --scope "/subscriptions/<sub-id>/resourceGroups/techstore-rg/providers/Microsoft.KeyVault/vaults/techstore-kv-demo"
 ```
+
+#### `<your-user-object-id-or-upn>` là gì, và cách gõ gọn hơn
+`--assignee` là **danh tính của chính mình trên Azure** (người được cấp quyền). Điền được 2 kiểu:
+- **UPN**: email đăng nhập Azure.
+- **Object ID**: một dãy UUID. Lấy bằng `az ad signed-in-user show --query id -o tsv`.
+
+Không cần gõ tay `<sub-id>` và đường dẫn dài, để `az` tự điền:
+```powershell
+$ME = az ad signed-in-user show --query id -o tsv
+$KV = az keyvault show --name techstore-kv-demo --query id -o tsv
+az role assignment create --assignee $ME --role "Key Vault Secrets Officer" --scope $KV
+```
+`$KV` đã là đường dẫn đầy đủ `/subscriptions/<sub-id>/resourceGroups/.../vaults/techstore-kv-demo`.
+
+⚠️ Quyền mới gán cần **1-2 phút** mới có hiệu lực, chạy `secret set` ngay có thể vẫn `403`. Đợi rồi chạy lại.
+
+⚠️ **Lỗi gặp #2 — `VaultAlreadyExists` khi tạo lại vault sau khi xoá resource group**: Key Vault bị xoá chỉ là **xoá mềm** (vào thùng rác), tên vẫn bị giữ nên không tạo lại cùng tên được. Fix:
+```powershell
+az keyvault list-deleted -o table          # xem vault nào đang nằm trong thùng rác
+az keyvault purge --name techstore-kv-demo # xoá vĩnh viễn, secret cũ mất hẳn
+az keyvault create -n techstore-kv-demo -g techstore-rg -l southeastasia --enable-rbac-authorization true
+```
+- Muốn **giữ lại secret cũ** thì dùng `az keyvault recover --name techstore-kv-demo` thay cho `purge` (vault chỉ khôi phục được vào đúng resource group cũ).
+- Nếu vault bật **purge protection** thì không `purge` được cho tới ngày `scheduledPurgeDate`. Khi đó đổi sang tên vault khác.
+- Có `--enable-rbac-authorization true` thì quyền cấp qua `az role assignment` như trên (không dùng access policy).
 
 ### 2.2. Config local — `.env`
 ```
@@ -71,7 +115,7 @@ az containerapp identity assign --name product-svc --resource-group techstore-rg
 ```
 ```powershell
 $PRINCIPAL_ID = az containerapp identity show --name product-svc --resource-group techstore-rg --query principalId -o tsv
-$KV_ID = az keyvault show --name techstore-kv-demo --resource-group testRG --query id -o tsv
+$KV_ID = az keyvault show --name techstore-kv-demo --resource-group techstore-rg --query id -o tsv
 az role assignment create --assignee $PRINCIPAL_ID --role "Key Vault Secrets User" --scope $KV_ID
 ```
 
