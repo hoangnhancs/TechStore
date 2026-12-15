@@ -12,32 +12,17 @@ namespace ReviewService.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.CreateTable(
-                name: "UserInformations",
-                columns: table => new
-                {
-                    Id = table.Column<int>(type: "integer", nullable: false)
-                        .Annotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.IdentityByDefaultColumn),
-                    UserId = table.Column<string>(type: "text", nullable: false),
-                    DisplayName = table.Column<string>(type: "text", nullable: false),
-                    ImageUrl = table.Column<string>(type: "text", nullable: true),
-                    CreatedAt = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
-                    UpdatedAt = table.Column<DateTime>(type: "timestamp with time zone", nullable: false),
-                    CreatedBy = table.Column<string>(type: "text", nullable: true),
-                    UpdatedBy = table.Column<string>(type: "text", nullable: true),
-                    IsDeleted = table.Column<bool>(type: "boolean", nullable: false)
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("PK_UserInformations", x => x.Id);
-                });
+            // Cố ý để trống: bảng "UserInformations" đã được tạo bởi migration
+            // 20260609141410_add userinformation (định nghĩa giống hệt). Trước đây migration
+            // này tạo lại lần nữa nên DB trống (vd. Azure Postgres mới) báo "relation already
+            // exists" và cả chuỗi migration dừng, kéo theo thiếu OutboxState/ReviewImages.
+            // DB cũ (Neon) đã ghi migration này vào __EFMigrationsHistory nên không bị ảnh hưởng.
         }
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.DropTable(
-                name: "UserInformations");
+            // Để trống: bảng thuộc về migration 20260609141410 (Down của nó sẽ xóa bảng).
         }
     }
 }
