@@ -8,11 +8,10 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Options;
 using PhotoService.Configs;
 using PhotoService.DTOs;
-using PhotoService.Interface;
 
 namespace PhotoService.Services
 {
-    public class CloudinaryServices : ICloudinaryServices
+    public class CloudinaryServices : IPhotoService
     {
         private readonly Cloudinary _cloudinary;
         public CloudinaryServices(IOptions<CloudinarySettings> options)
@@ -25,7 +24,7 @@ namespace PhotoService.Services
 
             _cloudinary = new Cloudinary(account);
         }
-        public async Task<string> DeletePhoto(string publicId)
+        public async Task<bool> DeleteAsync(string publicId)
         {
             var deleteParams = new DeletionParams(publicId);
             var result = await  _cloudinary.DestroyAsync(deleteParams);
@@ -34,10 +33,15 @@ namespace PhotoService.Services
                 throw new Exception(result.Error.Message);
             }
 
-            return result.Result;
+            return result.Result == "ok";
         }
 
-        public async Task<PhotoUploadResultDto?> UploadPhoto(IFormFile file, string folder)
+        public string GetUrl(string publicId)
+        {
+            throw new NotImplementedException();
+        }
+
+        public async Task<PhotoUploadResultDto> UploadAsync(IFormFile file, string folder)
         {
             if (file.Length > 0)
             {
@@ -61,7 +65,7 @@ namespace PhotoService.Services
                     Url = uploadResult.SecureUrl.AbsoluteUri
                 };
             }
-            return null;
+            throw new Exception("Photo upload failed");
         }
     }
 }
