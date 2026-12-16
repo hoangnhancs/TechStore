@@ -5,36 +5,40 @@ using System.Security.Cryptography;
 
 namespace OrderService.Entities;
 
-public class Order : BaseEntity<string>
+public class Order : AggregateRoot<string>
 {
-    public required string UserId { get; set; }
-    public UserInformation? User { get; set; }
-    public required string RecipientName { get; set; }
-    public string? UserEmail { get; set; }
-    public string? UserImageUrl { get; set; }
-    public required string RecipientPhone { get; set; }
-    public required string OrderNo { get; set; }
-    public List<OrderItem> Items { get; set; } = [];
+    // Backing field: bên ngoài chỉ đọc được, muốn thay đổi phải đi qua method của Order (EF Core tự map vào field)
+    private readonly List<OrderItem> _items = [];
+    private readonly List<OrderStatusHistory> _statusHistories = [];
+
+    public string UserId { get; private set; } = null!;
+    public UserInformation? User { get; private set; }
+    public string RecipientName { get; private set; } = null!;
+    public string? UserEmail { get; private set; }
+    public string? UserImageUrl { get; private set; }
+    public string RecipientPhone { get; private set; } = null!;
+    public string OrderNo { get; private set; } = null!;
+    public IReadOnlyCollection<OrderItem> Items => _items.AsReadOnly();
     [Column(TypeName = "varchar(30)")]
     public OrderStatus Status { get; private set; } = OrderStatus.Pending;
 
-    public string? ShippingAddress { get; set; }
-    public string? BillingAddress { get; set; }
+    public string? ShippingAddress { get; private set; }
+    public string? BillingAddress { get; private set; }
 
-    public long SubTotal { get; set; }
-    public long ShippingCost { get; set; }
-    public long Discount { get; set; } = 0;
-    public long Total { get; set; }
+    public long SubTotal { get; private set; }
+    public long ShippingCost { get; private set; }
+    public long Discount { get; private set; }
+    public long Total { get; private set; }
     // Audit/display only — discount amount itself is always computed server-side via VoucherService (gRPC ApplyVoucher), never trusted from client input.
-    public string? VoucherCode { get; set; }
-    public Shipment? Shipment { get; set; }
+    public string? VoucherCode { get; private set; }
+    public Shipment? Shipment { get; private set; }
     [Column(TypeName = "varchar(30)")]
-    public required PaymentMethod PmtMethod { get; set; }
+    public PaymentMethod PmtMethod { get; private set; }
     [Column(TypeName = "varchar(30)")]
     public PaymentStatus PmtStatus { get; private set; } = PaymentStatus.Pending;
-    public List<OrderStatusHistory> StatusHistories { get; set; } = [];
+    public IReadOnlyCollection<OrderStatusHistory> StatusHistories => _statusHistories.AsReadOnly();
 
-    public Order() : base(Guid.NewGuid().ToString())
+    private Order() : base(Guid.NewGuid().ToString())
     {
     }
 
@@ -69,14 +73,18 @@ public class Order : BaseEntity<string>
             UserEmail = userEmail,
             RecipientPhone = recipientPhone,
             OrderNo = GenerateOrderNo(),
-            Items = items,
             ShippingAddress = shippingAddress,
             BillingAddress = billingAddress,
             ShippingCost = shippingCost,
             Discount = discount,
             PmtMethod = paymentMethod,
         };
-        order.StatusHistories.Add(new OrderStatusHistory
+        foreach (var item in items)
+        {
+            item.OrderId = order.Id;
+            order._items.Add(item);
+        }
+        order._statusHistories.Add(new OrderStatusHistory
         {
             OrderId = order.Id,
             FromStatus = null,
@@ -133,7 +141,6 @@ public class Order : BaseEntity<string>
             UserEmail = userEmail,
             RecipientPhone = recipientPhone,
             OrderNo = GenerateOrderNo(),
-            Items = items,
             ShippingAddress = shippingAddress,
             BillingAddress = billingAddress,
             ShippingCost = shippingCost,
@@ -141,7 +148,12 @@ public class Order : BaseEntity<string>
             VoucherCode = voucherCode,
             PmtMethod = paymentMethod,
         };
-        order.StatusHistories.Add(new OrderStatusHistory
+        foreach (var item in items)
+        {
+            item.OrderId = order.Id;
+            order._items.Add(item);
+        }
+        order._statusHistories.Add(new OrderStatusHistory
         {
             OrderId = order.Id,
             FromStatus = null,
@@ -193,6 +205,9 @@ public class Order : BaseEntity<string>
 
     public void UpdatePaymentMethod(PaymentMethod method)
     {
+        if (Status != OrderStatus.WaitingForPayment)
+            throw new InvalidOperationException($"Cannot change payment method from status {Status}");
+
         PmtMethod = method;
         UpdatedAt = DateTime.UtcNow;
     }
@@ -239,7 +254,7 @@ public class Order : BaseEntity<string>
         if (oldStatus == newStatus) return;
 
         
-        StatusHistories.Add(new OrderStatusHistory
+        _statusHistories.Add(new OrderStatusHistory
         {
             OrderId = Id,
             FromStatus = oldStatus,
@@ -295,7 +310,7 @@ public class Order : BaseEntity<string>
 
         if (Status == newStatus) return;
 
-        StatusHistories.Add(new OrderStatusHistory
+        _statusHistories.Add(new OrderStatusHistory
         {
             OrderId = Id,
             FromStatus = Status,

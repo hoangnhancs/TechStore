@@ -12,7 +12,8 @@ namespace ReviewService.RequestHelpers
     {
         public MappingProfiles()
         {
-            CreateMap<ReviewDto, Review>().ReverseMap();
+            CreateMap<Review, ReviewDto>()
+                .ForMember(d => d.ImageUrls, o => o.MapFrom(s => s.Images.OrderBy(i => i.SortOrder).Select(i => i.Url)));
         }   
     }
 }

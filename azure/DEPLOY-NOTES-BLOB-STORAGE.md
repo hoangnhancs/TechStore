@@ -58,8 +58,35 @@ az provider register --namespace Microsoft.Storage --wait
 
 ### 2.2. Tạo Storage Account
 ```bash
-az storage account create --name techstorephotosdemo --resource-group testRG --location southeastasia --sku Standard_LRS
+az storage account create --name techstorephotosdemo --resource-group techstore-rg --location southeastasia --sku Standard_LRS
 ```
+
+### 💡 `--allow-blob-public-access true` để làm gì?
+
+Đó là **công tắc ở cấp storage account**: cho phép container bên trong được đặt chế độ đọc công khai. Mặc định **tắt**.
+
+Có 2 lớp, **cả hai phải bật** thì ảnh mới xem được:
+
+```text
+Storage account   --allow-blob-public-access true   ← "cho phép có container public"
+  └── Container   --public-access blob              ← "container này public"
+```
+
+- Bật công tắc account **chưa làm gì public cả**, nó chỉ cho phép.
+- App cần vì trình duyệt tải ảnh trực tiếp bằng URL (`<img src="https://<account>.blob.core.windows.net/<container>/...">`), request không kèm key hay token. Không public thì ảnh bị vỡ. **Upload và xoá vẫn cần connection string**, người ngoài không làm được.
+- `--public-access blob`: ai **biết đúng URL** thì xem được file, nhưng **không liệt kê** được danh sách file trong container.
+- Ảnh review/sản phẩm thì public là hợp lý. Ảnh riêng tư (giấy tờ, hoá đơn) thì để private và dùng **SAS token**.
+
+Cách làm gọn (bật ngay lúc tạo account, tránh lỗi ở 2.3) — container `review-images` cho ReviewService:
+
+```powershell
+$ST = "<tên-storage-account>"   # duy nhất toàn Azure, chỉ chữ thường và số
+az storage account create -n $ST -g techstore-rg -l southeastasia --sku Standard_LRS --allow-blob-public-access true
+$BLOB = az storage account show-connection-string -n $ST -g techstore-rg --query connectionString -o tsv
+az storage container create -n review-images --public-access blob --connection-string $BLOB
+```
+
+`$BLOB` là secret: điền vào `AzureBlobSettings__ConnectionString` trong `server/ReviewService/.env`, không ghi vào file được git track.
 
 ### 2.3. Tạo Container — ⚠️ lỗi gặp phải, mất nhiều bước mới ra
 Lệnh dự định (muốn container public để URL ảnh truy cập trực tiếp được, giống Cloudinary):
@@ -77,21 +104,21 @@ az storage container create --name product-photos --account-name techstorephotos
 **Fix đúng thứ tự — bật public access ở cả 2 cấp (account trước, rồi container)**:
 ```bash
 # Cấp account — cho phép tồn tại public container
-az storage account update --resource-group testRG --name techstorephotosdemo --allow-blob-public-access true
+az storage account update --resource-group techstore-rg --name techstorephotosdemo --allow-blob-public-access true
 
 # Cấp container — set container này cụ thể là public (anonymous read blob)
 az storage container set-permission --name product-photos --account-name techstorephotosdemo --account-key "<key>" --public-access blob
 ```
 Lấy account key trước đó bằng:
 ```bash
-az storage account keys list --resource-group testRG --account-name techstorephotosdemo --query "[0].value" -o tsv
+az storage account keys list --resource-group techstore-rg --account-name techstorephotosdemo --query "[0].value" -o tsv
 ```
 
 **Bài học**: `created: false` của `az storage container create` **không đồng nghĩa "đã tồn tại"** — phải tự verify bằng `list -o json` để phân biệt 2 trường hợp (đã tồn tại vs tạo thất bại âm thầm). Và việc set `--public-access` trên container chỉ thành công nếu **account-level `allowBlobPublicAccess` đã bật trước** — 2 cấp độc lập, thiếu 1 trong 2 là fail.
 
 ### 2.4. Lấy connection string
 ```bash
-az storage account show-connection-string --name techstorephotosdemo --resource-group testRG --query connectionString -o tsv
+az storage account show-connection-string --name techstorephotosdemo --resource-group techstore-rg --query connectionString -o tsv
 ```
 
 ### 2.5. Set vào `.env` của ProductService
@@ -124,6 +151,6 @@ az storage blob list --container-name product-photos --account-name techstorepho
 
 ## PHẦN 4 — Dọn dẹp (nếu không giữ lâu dài)
 ```bash
-az storage account delete --resource-group testRG --name techstorephotosdemo --yes
+az storage account delete --resource-group techstore-rg --name techstorephotosdemo --yes
 ```
 Nhớ trả `.env` về lại Cloudinary (xoá/comment 3 dòng `PhotoStorage__Provider`/`AzureBlobSettings__*`, hoặc đơn giản để trống `PhotoStorage__Provider` vì code đã mặc định `Cloudinary` khi để trống) sau khi xoá storage account — nếu không, lần chạy `dotnet run` tiếp theo sẽ cố connect tới storage account đã xoá.

@@ -13,6 +13,7 @@ using SharedWeb.Middleware;
 DotNetEnv.Env.Load();
 
 var builder = WebApplication.CreateBuilder(args);
+builder.AddServiceKeyVault("recommendation");
 
 builder.Services.AddOpenApi();
 builder.Services.AddSharedControllers();

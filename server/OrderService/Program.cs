@@ -20,6 +20,7 @@ using VoucherService.Grpc;
 DotNetEnv.Env.Load();
 
 var builder = WebApplication.CreateBuilder(args);
+builder.AddServiceKeyVault("order");
 
 builder.Services.AddOpenApi();
 builder.Services.AddSharedControllers();

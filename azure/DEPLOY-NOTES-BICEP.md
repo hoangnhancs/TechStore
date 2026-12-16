@@ -40,8 +40,7 @@ param imageTag string   // KHÔNG @secure() — image tag không phải secret
 ### 2.2. Reference resource đã tồn tại (`existing`)
 ```bicep
 resource kv 'Microsoft.KeyVault/vaults@2026-05-15' existing = {
-  name: 'techstore-kv-demo'
-  scope: resourceGroup('testRG')   // xem lỗi gặp #2 (Phần 4.2)
+  name: 'techstore-kv-demo'   // cùng resource group đang deploy nên không cần scope (xem Phần 4.2)
 }
 
 resource env 'Microsoft.App/managedEnvironments@2026-07-01' existing = {
@@ -92,7 +91,9 @@ az provider show --namespace Microsoft.KeyVault --query "resourceTypes[?resource
 ```
 Nguyên nhân: `techstore-kv-demo` thực ra nằm ở **`testRG`** (tạo từ hồi làm Phần 2 Key Vault notes), không phải `techstore-rg` — khai `existing` không ghi `scope` thì Bicep mặc định tìm trong **resource group đang deploy** (`--resource-group` lúc chạy lệnh).
 
-**Fix**: thêm `scope: resourceGroup('testRG')` vào resource `kv` (xem Phần 2.2).
+**Fix lúc đó**: thêm `scope: resourceGroup('testRG')` vào resource `kv`.
+
+**Hiện tại**: đã gộp mọi resource về `techstore-rg` nên dòng `scope` được bỏ. Bài học vẫn đúng: tham chiếu resource ở group khác thì phải khai `scope`.
 
 ### 4.3. Hard-code image tag → rollback về bản cũ
 `main.bicep` copy nguyên `image: '...product-svc:v1'` từ YAML cũ (`v1` là bản deploy thủ công đầu tiên, trước khi có Key Vault/App Insights). `--what-if` lộ ra:
@@ -136,7 +137,54 @@ az containerapp update --name product-svc --resource-group techstore-rg --revisi
 
 ---
 
+## PHẦN 7 — Deploy TOÀN BỘ service (viết lại sau khi dựng lại Azure từ đầu)
+
+### 7.1. Cấu trúc file
+| File | Vai trò |
+|---|---|
+| `bicep/infra.bicep` | Hạ tầng nền, deploy **1 lần**: Log Analytics, Container Apps Environment, ACR, User-Assigned Identity + role (AcrPull, Key Vault Secrets User) |
+| `bicep/modules/containerapp.bicep` | Khuôn chung cho mọi Container App |
+| `bicep/main.bicep` | 14 app (13 .NET + `vector-svc`). **Không còn param secret** — secret nằm hết trong Key Vault |
+| `bicep/main.bicepparam` | Tag image + URL frontend (gitignored; mẫu: `main.bicepparam.example`) |
+| `build-push-all.ps1` | Build image trên Azure (ACR Tasks) — không cần Docker local |
+| `setup-github-oidc.ps1` | Khôi phục/tạo OIDC cho GitHub Actions (chạy lại được nhiều lần) |
+
+### 7.2. Vì sao khác bản cũ
+- **1 User-Assigned Identity dùng chung** thay vì System-Assigned mỗi app. System-Assigned chỉ tồn tại *sau khi* app tạo xong, nhưng app cần identity đó để pull image ngay khi tạo → lần deploy đầu fail ("gà - trứng"). Đổi lại mọi service đọc được cả vault (chấp nhận được ở quy mô này).
+- **Không còn ACR admin password**, app pull bằng identity (`adminUserEnabled: false`).
+- App cần biến **`AZURE_CLIENT_ID`** = clientId của identity, nếu không `DefaultAzureCredential` không biết dùng identity nào khi có User-Assigned → đọc Key Vault lỗi 403/ManagedIdentityCredential.
+- **Chỉ gateway và contact có ingress công khai.** Các service còn lại `external: false` (chỉ gọi được từ trong environment). Bản cũ để product/identity/search public.
+- Vòng `for` của Bicep không cho dùng giá trị chỉ biết lúc deploy (`defaultDomain`) nên `main.bicep` viết `__DOMAIN__` và module thay bằng domain thật.
+
+### 7.3. Thứ tự chạy (lần đầu)
+1. Resource group, Blob, Postgres, Key Vault + nạp secret (`setup-keyvault-secrets.ps1`) — đã xong.
+2. `az deployment group create -g techstore-rg -f azure/bicep/infra.bicep`
+3. `.\azure\setup-github-oidc.ps1` (gán lại Contributor cho GitHub Actions; xem phần 7.5).
+4. `.\azure\build-push-all.ps1` (ACR phải có image TRƯỚC khi tạo app, nếu không app tạo ra ở trạng thái lỗi pull image).
+5. `$env:CONTACT_RECIPIENT_EMAIL = "<email nhận form liên hệ>"` rồi
+   `az deployment group what-if -g techstore-rg -f azure/bicep/main.bicep -p azure/bicep/main.bicepparam`, xem kỹ, rồi đổi `what-if` thành `create`.
+6. Lấy URL gateway: `az deployment group show -g techstore-rg -n main --query properties.outputs`.
+
+### 7.4. minReplicas — chi phí và cái bẫy
+- Mỗi app luôn chạy 1 bản ≈ vài USD/tháng (14 app cộng lại đáng kể). Bảng `services` trong `main.bicep` có `min` cho từng app.
+- **min = 1** cho service có RabbitMQ consumer: Order, Payment, Product, Notification, Recommendation, Search, Voucher. Scale-to-zero **không** tự thức dậy khi có tin nhắn trong queue → event bị kẹt cho tới khi có HTTP request đánh thức.
+- **min = 0** cho phần còn lại (cold start vài giây ở request đầu).
+- `maxReplicas = 1` mọi nơi để không chạy trùng consumer/Quartz job.
+
+### 7.5. OIDC sau khi xóa resource group
+App registration và federated credential nằm ở Entra (cấp tenant) nên **không mất**; chỉ mất **role assignment** trên resource group. `setup-github-oidc.ps1` tìm app theo tên, chỉ gán lại role và tạo credential nếu thiếu. Nếu app cũ còn thì 3 GitHub secret (`AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`) giữ nguyên, không phải sửa.
+Role mới có hiệu lực sau 1-2 phút; workflow chạy ngay có thể báo `AuthorizationFailed`, đợi rồi chạy lại.
+
+### 7.6. Deploy lại Bicep sau khi CI đã đẩy bản mới
+CI đổi image ngoài Bicep (tag = git sha). Chạy `bicep/check-imagetag.ps1`, dán block `imageTags` vào `main.bicepparam` rồi mới deploy, không thì app lùi về `defaultImageTag`.
+
+### 7.7. Danh tính, quyền, OIDC, Log Analytics
+
+Đã tách sang file riêng: **[DEPLOY-NOTES-IDENTITY.md](DEPLOY-NOTES-IDENTITY.md)** (ba danh tính, OIDC, `infra.bicep` chứa gì, Log Analytics vs Application Insights, lỗi `RoleDefinitionDoesNotExist`).
+
 ## Còn tồn đọng
-- Mới chuyển mỗi `product-svc` sang Bicep — `identity-svc`/`gateway-svc` (khi deploy) vẫn nên viết thêm `resource` block trong cùng `main.bicep` (hoặc tách module riêng), tận dụng lại `kv`/`env` đã khai.
-- CI/CD (`deploy-product-svc.yml`) vẫn giữ nguyên `az containerapp update --image` cho deploy code thường ngày — **không** đổi sang gọi Bicep mỗi lần push, vì tần suất đổi code (theo giờ) khác hẳn tần suất đổi hạ tầng (theo tuần/tháng). Chỉ chạy `main.bicep` khi chủ động đổi config/secret/scale.
-- `DeployTest__Marker` trong `main.bicep` chỉ để thực nghiệm Phần 5 — nên xoá khi không cần nữa (không hại gì nếu để quên, nhưng là rác).
+- Mới có workflow CI/CD cho 4 service (gateway, identity, product, search). 10 service còn lại chưa có; và path filter của gateway/contact/product cần thêm `server/BuildingBlocks/**` (gateway, contact giờ phụ thuộc `Shared.Web`) + `server/PhotoService/**` (product, review).
+- CI/CD vẫn giữ `az containerapp update --image` cho deploy code thường ngày — **không** đổi sang gọi Bicep mỗi lần push, vì tần suất đổi code (theo giờ) khác hẳn tần suất đổi hạ tầng (theo tuần/tháng). Chỉ chạy `main.bicep` khi chủ động đổi config/scale.
+- Stripe: tạo webhook endpoint trên Dashboard trỏ `https://<gateway>/webhook/stripe`, cập nhật `payment--StripeSettings--WebhookSecret`. Cần kiểm tra route `/webhook/stripe` đã có trong YARP chưa.
+- `Jwt__Issuer/Audience` đang là `https://localhost:...` (giữ như bản cũ). Hoạt động vì mọi service dùng cùng giá trị, nhưng nên đổi sang domain thật khi có.
+- `recommendation-svc` dùng pgvector: DB Neon hiện hỗ trợ, nhưng nếu chuyển sang Azure Postgres thì phải bật extension `VECTOR` (server parameter `azure.extensions`).

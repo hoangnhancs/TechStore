@@ -1,3 +1,4 @@
+using Shared.Web.Extensions;
 using System.Text;
 using GatewayService.Middleware;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -6,6 +7,7 @@ using Microsoft.IdentityModel.Tokens;
 DotNetEnv.Env.Load();
 
 var builder = WebApplication.CreateBuilder(args);
+builder.AddServiceKeyVault("gateway");
 
 builder.Services.AddOpenApi();
 

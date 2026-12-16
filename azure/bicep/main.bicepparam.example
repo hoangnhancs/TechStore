@@ -1,0 +1,18 @@
+using 'main.bicep'
+
+// Copy file này thành main.bicepparam (file đó bị .gitignore). Không có secret nào ở đây:
+// secret nằm trong Key Vault.
+
+// Tag dùng cho mọi app chưa liệt kê riêng. Lần deploy đầu = tag mà build-push-all.ps1 đã push.
+param defaultImageTag = 'v1'
+
+// Sau khi CI/CD đẩy bản mới (tag = git sha), chạy check-imagetag.ps1 để lấy tag đang chạy thật,
+// dán vào đây TRƯỚC khi deploy lại bicep — nếu không app sẽ bị lùi về defaultImageTag.
+param imageTags = {
+  // 'product-svc': '<git-sha>'
+}
+
+param clientAppUrl = 'https://shop.ec.io.vn'
+
+// Đặt trước khi deploy:  $env:CONTACT_RECIPIENT_EMAIL = 'ban@example.com'
+param contactRecipientEmail = readEnvironmentVariable('CONTACT_RECIPIENT_EMAIL', '')

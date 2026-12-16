@@ -15,6 +15,7 @@ namespace ReviewService.Repositories
         public async Task<List<Review>> GetByProductIdAsync(string productId, CancellationToken cancellationToken = default)
         {
             return await DbSet
+                .Include(r => r.Images)
                 .Where(r => r.ProductId == productId)
                 .OrderByDescending(r => r.CreatedAt)
                 .ToListAsync(cancellationToken);

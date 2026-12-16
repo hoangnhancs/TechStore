@@ -1,6 +1,7 @@
 using IdentityService.Grpc;
 using MassTransit;
 using Microsoft.EntityFrameworkCore;
+using PhotoService.Extensions;
 using ReviewService.Data;
 using ReviewService.Persistence;
 using ReviewService.Repositories;
@@ -14,6 +15,7 @@ using Shared.Web.Extensions;
 DotNetEnv.Env.Load();
 
 var builder = WebApplication.CreateBuilder(args);
+builder.AddServiceKeyVault("review");
 
 builder.Services.AddOpenApi();
 builder.Services.AddSharedControllers();
@@ -66,6 +68,7 @@ builder.Services.AddScoped<GrpcIdentityClient>();
 builder.Services.AddSignalR();
 // builder.Services.AddHostedService<UserInforSyncWorker>();
 builder.Services.AddHttpContextAccessor();
+builder.Services.AddPhotoServices(builder.Configuration);
 
 var app = builder.Build();
 

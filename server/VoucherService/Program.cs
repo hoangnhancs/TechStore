@@ -10,6 +10,7 @@ using Shared.Web.Extensions;
 DotNetEnv.Env.Load();
 
 var builder = WebApplication.CreateBuilder(args);
+builder.AddServiceKeyVault("voucher");
 
 builder.Services.AddOpenApi();
 builder.Services.AddSharedControllers();

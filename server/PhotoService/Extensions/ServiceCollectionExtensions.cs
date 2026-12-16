@@ -5,7 +5,6 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using PhotoService.Configs;
-using PhotoService.Interface;
 using PhotoService.Services;
 
 namespace PhotoService.Extensions
@@ -27,8 +26,7 @@ namespace PhotoService.Extensions
             else
             {
                 services.Configure<CloudinarySettings>(configuration.GetSection("CloudinarySettings") ?? throw new InvalidOperationException("CloudinarySettings section is missing in configuration"));
-                services.AddScoped<ICloudinaryServices, CloudinaryServices>();
-                services.AddScoped<IPhotoService, PhotoService>();
+                services.AddScoped<IPhotoService, CloudinaryServices>();
             }
 
             return services; // Return để có thể chain methods

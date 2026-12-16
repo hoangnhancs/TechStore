@@ -1,53 +1,24 @@
-# Check imageTag trong main.bicepparam có khớp với image đang chạy thật trên từng Container App không.
-# Chạy script này TRƯỚC mỗi lần az deployment group create (--what-if hoặc deploy thật).
+﻿# In ra block `param imageTags = { ... }` khớp với image ĐANG CHẠY THẬT trên từng Container App.
+# Chạy TRƯỚC mỗi lần deploy lại main.bicep (what-if hoặc thật), rồi dán block vào main.bicepparam.
+#
+# Vì sao cần: CI/CD (az containerapp update --image) đổi image ngoài Bicep. Nếu main.bicepparam còn
+# tag cũ thì deploy Bicep sẽ kéo app lùi về bản cũ.
 
-$paramFile = Join-Path $PSScriptRoot "main.bicepparam"
-$paramContent = Get-Content $paramFile -Raw
-
-# Mỗi service 1 cặp (tên Container App, tên param imageTag tương ứng trong main.bicepparam)
-$services = @(
-    @{ ContainerApp = "product-svc"; ParamName = "productImageTag" }
-    @{ ContainerApp = "identity-svc"; ParamName = "identityImageTag" }
-    @{ ContainerApp = "search-svc"; ParamName = "searchImageTag" }
-    @{ ContainerApp = "gateway-svc"; ParamName = "gatewayImageTag" }
+param(
+    [string]$ResourceGroup = "techstore-rg"
 )
 
-$hasMismatch = $false
+$apps = az containerapp list --resource-group $ResourceGroup `
+    --query "[].{name:name, image:properties.template.containers[0].image}" -o json | ConvertFrom-Json
 
-foreach ($svc in $services) {
-    $currentImage = az containerapp show `
-        --name $svc.ContainerApp `
-        --resource-group techstore-rg `
-        --query "properties.template.containers[0].image" `
-        -o tsv
-
-    if (-not $currentImage) {
-        Write-Error "[$($svc.ContainerApp)] Không lấy được image hiện tại — kiểm tra lại tên Container App / resource group."
-        $hasMismatch = $true
-        continue
-    }
-
-    $currentTag = $currentImage -replace '.*:', ''
-
-    if ($paramContent -notmatch "param $($svc.ParamName) = '([^']+)'") {
-        Write-Error "[$($svc.ContainerApp)] Không tìm thấy dòng 'param $($svc.ParamName)' trong $paramFile"
-        $hasMismatch = $true
-        continue
-    }
-    $paramTag = $matches[1]
-
-    if ($paramTag -eq $currentTag) {
-        Write-Host "OK — [$($svc.ContainerApp)] $($svc.ParamName) khớp với image đang chạy thật ($currentTag)." -ForegroundColor Green
-        continue
-    }
-
-    $hasMismatch = $true
-    Write-Warning "[$($svc.ContainerApp)] $($svc.ParamName) ('$paramTag') KHAC voi image dang chay that ('$currentTag')."
-    Write-Warning "Deploy bay gio se doi $($svc.ContainerApp) sang tag '$paramTag' -- rat co the la ROLLBACK ve ban cu hon."
-    Write-Host "Sua lai bang lenh sau roi chay lai --what-if:" -ForegroundColor Yellow
-    Write-Host "  (Get-Content '$paramFile') -replace `"param $($svc.ParamName) = '.*'`", `"param $($svc.ParamName) = '$currentTag'`" | Set-Content '$paramFile'"
-    Write-Host ""
+if (-not $apps) {
+    Write-Error "Không tìm thấy Container App nào trong $ResourceGroup."
+    exit 1
 }
 
-if ($hasMismatch) { exit 1 }
-exit 0
+Write-Host "param imageTags = {"
+foreach ($app in ($apps | Sort-Object name)) {
+    $tag = $app.image -replace '.*:', ''
+    Write-Host ("  '{0}': '{1}'" -f $app.name, $tag)
+}
+Write-Host "}"

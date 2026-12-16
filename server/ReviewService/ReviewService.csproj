@@ -26,6 +26,7 @@
     <ProjectReference Include="..\BuildingBlocks\Shared.Core.EF\Shared.Core.EF.csproj" />
     <ProjectReference Include="..\BuildingBlocks\Shared.Web\Shared.Web.csproj" />
     <ProjectReference Include="..\Contract\Contract.csproj" />
+    <ProjectReference Include="..\PhotoService\PhotoService.csproj" />
   </ItemGroup>
 
   <ItemGroup>
