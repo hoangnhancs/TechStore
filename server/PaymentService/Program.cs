@@ -59,7 +59,11 @@ builder.Services.AddMassTransit(x =>
 builder.Services.AddScoped<IPaymentUnitOfWork, PaymentUnitOfWork>();
 builder.Services.AddScoped<IPaymentServiceFactory, PaymentServiceFactory>();
 
-builder.Services.AddScoped<IPaymentService, StripePaymentService>();
+// Stripe vừa là một strategy (IPaymentService, cho PaymentServiceFactory) vừa nhận webhook
+// (IWebhookPaymentService, cho PaymentsController). Đăng ký theo interface rồi để IPaymentService
+// trỏ về cùng instance (IWebhookPaymentService kế thừa IPaymentService).
+builder.Services.AddScoped<IWebhookPaymentService, StripePaymentService>();
+builder.Services.AddScoped<IPaymentService>(sp => sp.GetRequiredService<IWebhookPaymentService>());
 builder.Services.AddScoped<IPaymentService, MomoPaymentService>();
 builder.Services.AddScoped<IPaymentService, VNPayPaymentService>();
 builder.Services.AddScoped<IPaymentService, BankTransferPaymentService>();

@@ -17,14 +17,14 @@ namespace PaymentService.Controllers
     [Route("api/[controller]")]
     public class PaymentsController : BaseApiController
     {
-        private readonly StripePaymentService _stripePaymentService;
+        private readonly IWebhookPaymentService _webhookPaymentService;
         private readonly ILogger<PaymentsController> _logger;
 
         public PaymentsController(
-            StripePaymentService stripePaymentService,
+            IWebhookPaymentService webhookPaymentService,
             ILogger<PaymentsController> logger)
         {
-            _stripePaymentService = stripePaymentService;
+            _webhookPaymentService = webhookPaymentService;
             _logger = logger;
         }
 
@@ -36,7 +36,7 @@ namespace PaymentService.Controllers
 
             try
             {
-                await _stripePaymentService.HandleWebhookAsync(payload, signature, cancellationToken);
+                await _webhookPaymentService.HandleWebhookAsync(payload, signature, cancellationToken);
                 return Ok();
             }
             catch (StripeException ex)
