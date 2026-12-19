@@ -26,7 +26,7 @@ param emailFrom string = 'noreply@ec.io.vn'
 param gatewayCustomDomain string = 'api.ec.io.vn'
 
 @description('Tên managed certificate trong environment: az containerapp env certificate list -g techstore-rg -n techstore-env')
-param gatewayCertificateName string = 'mc-techstore-env-api-ec-io-vn-8560'
+param gatewayCertificateName string = 'api-ec-io-vn'
 
 param keyVaultName string = 'techstore-kv-demo'
 param environmentName string = 'techstore-env'

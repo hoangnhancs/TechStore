@@ -133,12 +133,15 @@ az postgres flexible-server db create --resource-group techstore-rg --server-nam
 
 **Firewall cho Container Apps** (BẮT BUỘC, dễ quên):
 ```powershell
-az postgres flexible-server firewall-rule create --resource-group techstore-rg --name techstore-pg-db `
-  --rule-name AllowAzureServices --start-ip-address 0.0.0.0 --end-ip-address 0.0.0.0
+az postgres flexible-server firewall-rule create -g techstore-rg `
+  -s techstore-pg-db `
+  -n AllowAzureServices `
+  --start-ip-address 0.0.0.0 --end-ip-address 0.0.0.0
 ```
+> **Cú pháp phụ thuộc phiên bản CLI.** Bản CLI đang dùng: `-s/--server-name` = tên **server**, `-n/--name` = tên **rule**, và **không có** `--rule-name` (lệnh cũ `-n <server> --rule-name ...` báo `unrecognized arguments: --rule-name` hoặc `--server-name is required`). Gặp lỗi tham số thì xem `az postgres flexible-server firewall-rule create -h`.
 - Quy ước của Azure: dải `0.0.0.0–0.0.0.0` nghĩa là "cho phép mọi dịch vụ **bên trong Azure**" (không phải cả internet). Container App không có IP cố định nên cần cái này, nếu không review-svc/voucher-svc báo lỗi kết nối DB khi chạy trên Azure dù chạy local vẫn ổn (vì IP máy mình đã được mở).
-- Nếu đổi mạng, IP máy đổi → thêm rule mới: `az postgres flexible-server firewall-rule list --resource-group techstore-rg --name techstore-pg-db -o table`.
-- **Chưa kiểm chứng** rằng rule này đã được tạo ở lần dựng gần nhất; nếu một app báo timeout/refused tới `*.postgres.database.azure.com` thì kiểm tra rule này đầu tiên.
+- Nếu đổi mạng, IP máy đổi → thêm rule mới. Xem các rule hiện có: `az postgres flexible-server firewall-rule list -g techstore-rg -n techstore-pg-db -o table` (nếu bản CLI báo sai tham số, đổi `-n` thành `-s`, xem `-h`).
+- **Đã gặp thật khi dựng lại (lỗi 20):** `--public-access <IP-máy-mình>` ở lệnh `create` chỉ mở cho máy mình; thiếu rule này thì app trên Azure bị timeout `Failed to connect to <ip>:5432`, migration không chạy được, kéo theo `relation "OutboxState" does not exist`. Sau khi tạo rule và **restart review-svc**, log hiện `CREATE TABLE "OutboxState"` và hết lỗi. Rule có thể mất vài chục giây mới có hiệu lực.
 
 Connection string dạng Npgsql (đặt vào Key Vault, mục 2.4):
 ```
@@ -455,25 +458,36 @@ TTL 5 phút ⇒ có thể chờ vài phút.
 
 ### 7.3. Gắn domain + cấp cert (làm tay, một lần)
 
+**Cách khuyến nghị: tạo cert với TÊN CỐ ĐỊNH (`api-ec-io-vn`) rồi gắn vào hostname.**
+
 ```powershell
-az containerapp hostname add  -g techstore-rg -n gateway-svc --hostname api.ec.io.vn
-az containerapp hostname bind -g techstore-rg -n gateway-svc --hostname api.ec.io.vn `
-  --environment techstore-env --validation-method CNAME
+az containerapp hostname add -g techstore-rg -n gateway-svc --hostname api.ec.io.vn
+az containerapp env certificate create -g techstore-rg -n techstore-env `
+  --hostname api.ec.io.vn --certificate-name api-ec-io-vn --validation-method CNAME
+az containerapp hostname bind -g techstore-rg -n gateway-svc --environment techstore-env `
+  --hostname api.ec.io.vn --certificate api-ec-io-vn
 ```
 - `hostname add`: khai báo hostname cho app (chưa có cert).
-- `hostname bind --validation-method CNAME`: yêu cầu Azure tạo **managed certificate** miễn phí (xác thực qua CNAME) và gắn vào hostname. Mất 1–2 phút.
-- Cert là resource của **environment**. Xem: `az containerapp env certificate list -g techstore-rg -n techstore-env -o table` — tên hiện tại `mc-techstore-env-api-ec-io-vn-8560`.
+- `env certificate create --certificate-name`: tạo **managed certificate** miễn phí (xác thực qua CNAME) với tên mình đặt. Mất 1–2 phút.
+- `hostname bind --certificate`: **chỉ gắn** cert có sẵn vào hostname, không tạo cert mới. Kết quả có `bindingType: SniEnabled`.
+- Cert là resource của **environment**. Xem: `az containerapp env certificate list -g techstore-rg -n techstore-env -o table`.
+- Nếu `certificate create` báo `Certificate name 'api-ec-io-vn' is not available`: chạy `certificate list`. Cert đã có và `Succeeded` thì **bỏ qua `create`, chạy thẳng `bind`** (đã làm thế và chạy được). Cert `Failed`/`Pending` thì `az containerapp env certificate delete ... --certificate api-ec-io-vn` rồi tạo lại.
+
+**Vì sao nên đặt tên cố định:** nếu chỉ chạy `hostname bind --validation-method CNAME` (không tạo cert trước), CLI **tự sinh tên ngẫu nhiên** dạng `mc-<env>-<domain>-<số>` (vd `...-8560`), số này đổi mỗi lần tạo lại. Tên cố định giúp tham số trong Bicep không phải sửa mỗi lần dựng lại.
 
 ### 7.4. Đưa domain vào Bicep để deploy không làm mất
 
-`main.bicep` có 2 param: `gatewayCustomDomain` (mặc định `api.ec.io.vn`) và `gatewayCertificateName` (mặc định tên cert ở trên). Module dùng chúng dựng `customDomains` với `certificateId = <environmentId>/managedCertificates/<tên cert>`.
+`main.bicep` có 2 param: `gatewayCustomDomain` (mặc định `api.ec.io.vn`) và `gatewayCertificateName` (mặc định `mc-techstore-env-api-ec-io-vn-8560`, **tên cert của môi trường cũ**). Module dùng chúng dựng `customDomains` với `certificateId = <environmentId>/managedCertificates/<tên cert>`.
+
+> **Bicep không tạo cert, chỉ tham chiếu theo tên.** Tên đó phải đang tồn tại trong Environment lúc deploy. Cert là resource của Environment ⇒ **xóa RG là mất cert**. Sau khi dựng lại, mặc định `...-8560` trỏ vào cert không còn ⇒ lỗi `CertificateNotFound` (lỗi 17), dù mình không sửa file nào.
 
 ⚠️ **Thứ tự khi dựng lại từ đầu:** cert chưa tồn tại thì template tham chiếu cert sẽ lỗi. Vì vậy:
-1. Lần deploy `main.bicep` đầu tiên: đặt `param gatewayCustomDomain = ''` trong `main.bicepparam` (không gắn domain).
-2. Làm mục 7.1–7.3 để có cert; lấy tên cert thật.
-3. Đặt lại `gatewayCustomDomain = 'api.ec.io.vn'` và `gatewayCertificateName = '<tên cert mới>'` (tên có hậu tố số, đổi mỗi lần tạo lại), deploy lại.
+1. Lần deploy `main.bicep` đầu tiên: đặt `param gatewayCustomDomain = ''` trong `main.bicepparam` (không gắn domain; chuỗi rỗng ⇒ module bỏ qua `customDomains`).
+2. Làm mục 7.1–7.3 để có cert (tên cố định `api-ec-io-vn`).
+3. **Xóa** dòng `gatewayCustomDomain = ''` (để mặc định `api.ec.io.vn` có hiệu lực) và thêm `param gatewayCertificateName = 'api-ec-io-vn'` trong `main.bicepparam`, rồi deploy lại. Thiếu dòng `gatewayCertificateName` ⇒ Bicep dùng tên mặc định cũ ⇒ `CertificateNotFound`. Quên xóa `= ''` ⇒ mỗi lần deploy gỡ domain.
+   - Muốn khỏi khai báo ở `main.bicepparam`: đổi mặc định `gatewayCertificateName` trong `main.bicep` thành `'api-ec-io-vn'`.
 
-(Chưa chạy thử đúng trọn kịch bản 3 bước này; các bước 7.1–7.3 đã chạy thật, và việc Bicep gỡ domain khi không khai báo đã gặp thật.)
+(Các bước 7.1–7.3 và `bind --certificate` đã chạy thật. Bước 3 (deploy lại có domain) chưa xác nhận kết quả; việc Bicep gỡ domain khi không khai báo và lỗi `CertificateNotFound` đã gặp thật.)
 
 ---
 
@@ -647,6 +661,29 @@ Chuỗi nguyên nhân (mất nhiều bước mới ra):
 - **Nguyên nhân:** secret `payment--StripeSettings--WebhookSecret` trong Key Vault **không phải** signing secret của destination trên Stripe (Key Vault nạp từ `.env`, mà `.env` có thể đang giữ `whsec_` của `stripe listen`). Mỗi destination (và Stripe CLI) có `whsec_` **riêng**; đổi URL của destination **không** đổi `whsec_` của nó.
 - **Điều tra không lộ secret:** so **4 ký tự cuối**: `$v = az keyvault secret show --vault-name techstore-kv-demo --name "payment--StripeSettings--WebhookSecret" --query value -o tsv; $v.Substring($v.Length - 4)` đối chiếu với `Reveal` trên Stripe.
 - **Sửa:** ghi `whsec_` đúng vào `.env` rồi `setup-keyvault-secrets.ps1` (hoặc `az keyvault secret set --file` cho riêng secret đó) → **restart payment-svc** → Stripe **Resend**. Kết quả `200`.
+
+### Lỗi 17. Dựng lại: `main.bicep` báo `CertificateNotFound` (gateway-svc)
+- **Triệu chứng:** `az deployment group create ... main.bicep` fail ở `app-gateway-svc`: `Certificate '.../managedCertificates/mc-techstore-env-api-ec-io-vn-8560' doesn't exist.` Các app khác vẫn tạo được.
+- **Nguyên nhân:** cert thuộc Environment, mất cùng RG; tên mặc định trong `main.bicep` trỏ vào cert cũ. Hoặc lần deploy đầu quên `gatewayCustomDomain = ''` (khi chưa có cert).
+- **Sửa:** làm theo mục 7.4 (3 bước). Lần đầu `gatewayCustomDomain = ''`; sau khi tạo cert thì xóa dòng đó và đặt `gatewayCertificateName = 'api-ec-io-vn'`.
+
+### Lỗi 18. Dựng lại: `MANIFEST_UNKNOWN ... v2` khi tạo app
+- **Triệu chứng:** deploy fail ở một app (vd `payment-svc`): `Field 'template.containers.payment-svc.image' is invalid ... MANIFEST_UNKNOWN: manifest tagged by "v2" is not found`.
+- **Nguyên nhân:** `imageTags` trong `main.bicepparam` còn tag `v2` của lần trước, nhưng ACR mới chỉ có tag `v1` (do `build-push-all.ps1` mặc định tag `v1`).
+- **Sửa:** dựng từ đầu thì để `param imageTags = {}` (image `v1` mới build từ code hiện tại, đã có các bản sửa). Hoặc build đúng tag đó: `.\azure\build-push-all.ps1 -Only payment-svc -Tag v2`. Kiểm tra tag có chưa: `az acr repository show-tags -n techstoreacr --repository payment-svc -o table`.
+
+### Lỗi 19. Tạo Postgres: `SkuNotAvailable`, rồi đổi region lại báo `InvalidResourceLocation`
+- **Triệu chứng:** tạo server ở `southeastasia` báo `SkuNotAvailable` (B1ms không có ở region đó). Đổi sang `eastasia`, cùng tên: `The resource '<tên>' already exists in location 'southeastasia' ... A resource with the same name cannot be created in location 'eastasia'`.
+- **Nguyên nhân:** lần tạo thất bại đầu để lại bản ghi tên ở region cũ. `az postgres flexible-server list` và `az resource list` **không thấy** nó, nên không xóa được.
+- **Sửa:** **đổi tên server** (vd `techstore-pg-eas`) rồi tạo lại ở `eastasia`. Nhớ cập nhật host mới trong connection string (`.env` → `setup-keyvault-secrets.ps1`) và tạo lại hai database `review`, `voucher`.
+- **Phòng tránh:** chọn region có SKU từ đầu (`az postgres flexible-server list-skus -l <region> -o table`).
+
+### Lỗi 20. review-svc: `Failed to connect to <ip>:5432` (timeout), rồi `relation "OutboxState" does not exist`
+- **Triệu chứng:** log review-svc lặp stack trace Npgsql/MassTransit (`BusOutboxDeliveryService ... DeliverOutbox`) mà **dòng lỗi gốc bị cắt**; `logs show --tail` chỉ tối đa **300** dòng (`--tail 400` báo lỗi).
+- **Điều tra:** xem log realtime (portal → Log stream) hoặc `az containerapp logs show ... --tail 300 | Select-String "Failed to connect|does not exist|NpgsqlException|timeout"`. Dòng `Failed to connect to <ip>:5432 ... TimeoutException` = **firewall** (tên phân giải được ra IP nhưng gói tin bị chặn); khác với `Name or service not known` (sai host) và `password authentication failed` (sai mật khẩu).
+- **Nguyên nhân:** chưa có firewall rule `AllowAzureServices` (mục 2.1). Không kết nối được ⇒ migration lúc khởi động không chạy ⇒ thiếu bảng `OutboxState`. (Khác lỗi 4, nơi migration chạy nhưng bị rollback do migration trùng.)
+- **Sửa:** tạo rule `AllowAzureServices` (mục 2.1) → restart review-svc và voucher-svc (app chỉ chạy migration lúc khởi động).
+- **Xác nhận:** log có `CREATE TABLE "OutboxState"` rồi câu `SELECT ... FROM "OutboxState"` không còn lỗi.
 
 ### Tóm tắt "thang lỗi" của webhook (mỗi mã cho biết request đi tới đâu)
 | Mã | Ai trả | Nghĩa là | Việc cần làm |
