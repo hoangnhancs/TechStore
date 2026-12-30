@@ -77,6 +77,19 @@ resource kv 'Microsoft.KeyVault/vaults@2026-05-15' existing = {
 var acrPullRoleId = '7f951dda-4ed3-4680-a7ca-43fe172d538d' // AcrPull
 var kvSecretsUserRoleId = '4633458b-17de-408a-b874-0445c86b69e6' // Key Vault Secrets User
 
+// ROLE ASSIGNMENT = "ai (principal) được làm gì (role) trên cái gì (scope)".
+// Cả 2 assignment dưới đây có chung:
+//   - Ai?    -> appsIdentity (User-Assigned Managed Identity 'techstore-apps-id', dùng chung cho 14 app)
+//   - Ở đâu? -> `scope:` (mỗi cái 1 resource khác nhau, chỉ có hiệu lực trên resource đó)
+//   - Làm gì? -> role trong roleDefinitionId (GUID ở các biến *RoleId phía trên)
+// name: guid(...) = tên cố định sinh từ (scope, identity, role) => deploy lại là idempotent, không tạo trùng.
+// principalType: 'ServicePrincipal' = nói rõ trước là identity đã tồn tại, tránh lỗi "principal chưa
+// replicate xong" khi vừa tạo identity rồi gán role ngay trong cùng lần deploy.
+
+// (1) AcrPull @ ACR 'techstoreacr': cho phép identity PULL image từ registry (chỉ kéo, không push được).
+//     Container Apps dùng quyền này khi khởi động replica để tải image `techstoreacr.azurecr.io/<svc>:<tag>`.
+//     Thiếu role này -> app báo lỗi pull image (unauthorized) khi tạo revision.
+//     (ACR đã tắt adminUser nên đây là cách duy nhất để apps pull; CI push image dùng quyền khác.)
 resource acrPull 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   scope: acr
   name: guid(acr.id, appsIdentity.id, acrPullRoleId)
@@ -87,6 +100,12 @@ resource acrPull 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   }
 }
 
+// (2) Key Vault Secrets User @ Key Vault 'techstore-kv-demo': cho phép identity ĐỌC giá trị secret
+//     (connection string DB, JWT key, Stripe key...). Chỉ đọc, không tạo/sửa/xóa secret được.
+//     Container Apps dùng nó để resolve secret kiểu keyVaultUrl + identity lúc app khởi động.
+//     Thiếu role này -> app không lấy được secret (lỗi Forbidden/không resolve được secret).
+//     Lưu ý: Key Vault dùng RBAC (không phải access policy) nên mới cần role assignment này.
+//     Vì dùng chung 1 identity nên mọi service đọc được TOÀN BỘ secret trong vault (xem ghi chú đầu file).
 resource kvSecretsUser 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   scope: kv
   name: guid(kv.id, appsIdentity.id, kvSecretsUserRoleId)
